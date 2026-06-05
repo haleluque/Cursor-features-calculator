@@ -16,19 +16,19 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/calculator")
 public class CalculatorController {
-    // Endpoints v1: POST /evaluate, GET /history (ver AGENTS.md)
-
     private final CalculatorService service;
 
     public CalculatorController(CalculatorService service) {
         this.service = service;
     }
 
+    /** Evalúa la operación (+, -, *, /, %) y persiste en historial si tiene éxito. */
     @PostMapping("/evaluate")
     public EvaluateResponse evaluate(@Valid @RequestBody EvaluateRequest request) {
         return service.evaluate(request);
     }
 
+    /** Devuelve el historial de cálculos, más reciente primero. */
     @GetMapping("/history")
     public List<HistoryEntryResponse> history() {
         return service.getHistory();
