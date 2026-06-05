@@ -1,0 +1,110 @@
+---
+description: Estándares Java/Spring Boot para calculator-backend
+globs: calculator-backend/**/*.java
+alwaysApply: false
+---
+
+# Backend Java — Calculator
+
+Rutas canónicas: ver `AGENTS.md` (`/api/calculator/...`).
+
+## Stack
+
+- **Java 21** (LTS)
+- **Spring Boot 3.x**
+- **Sin Lombok**: usar `record` inmutables para DTOs, requests, responses y value objects
+- **JUnit 5** (Jupiter) + `@SpringBootTest` / `@WebMvcTest` según capa
+
+## Virtual Threads
+
+Habilitar en `application.properties`:
+
+```properties
+spring.threads.virtual.enabled=true
+```
+
+Usar `@Async` o `ExecutorService` solo cuando aporte valor; no bloquear threads de request innecesariamente.
+
+## Arquitectura por capas
+
+```
+controller → service → repository
+```
+
+| Capa | Responsabilidad |
+|------|-----------------|
+| **Controller** | HTTP, validación de entrada (`@Valid`), mapeo request/response. Sin lógica de negocio. |
+| **Service** | Reglas de negocio, orquestación, transacciones (`@Transactional` si aplica). |
+| **Repository** | Persistencia: interfaz Spring Data JPA o implementación in-memory para prototipos. |
+
+### Records inmutables (sin Lombok)
+
+```java
+// ✅ DTO / request / response
+public record CalculationRequest(double operandA, double operandB, String operator) {}
+
+public record CalculationResponse(double result) {}
+```
+
+No usar `@Data`, `@Builder`, `@Getter` ni anotaciones Lombok.
+
+### Ejemplo de flujo
+
+```java
+@RestController
+@RequestMapping("/api/calculator")
+public class CalculatorController {
+    private final CalculatorService service;
+
+    public CalculatorController(CalculatorService service) {
+        this.service = service;
+    }
+
+    @PostMapping("/evaluate")
+    public CalculationResponse evaluate(@Valid @RequestBody CalculationRequest request) {
+        return service.evaluate(request);
+    }
+}
+```
+
+## Persistencia
+
+- **Desarrollo / tests**: H2 in-memory (`spring.datasource.url=jdbc:h2:mem:calculator`)
+- **Historial (Opción A):** se persiste en `evaluate` tras éxito; no exponer `POST /history` en v1 (ver `AGENTS.md`)
+- **Repository**: `JpaRepository` o `ConcurrentHashMap` + interfaz propia para lógica in-memory
+- Entidades JPA: clases normales con getters/setters mínimos; preferir records solo en capa API/DTO
+
+## Tests obligatorios por endpoint
+
+Cada endpoint REST debe tener al menos un test con JUnit 5:
+
+```java
+@WebMvcTest(CalculatorController.class)
+class CalculatorControllerTest {
+
+    @Autowired MockMvc mockMvc;
+    @MockBean CalculatorService service;
+
+    @Test
+    void evaluate_returnsResult() throws Exception {
+        when(service.evaluate(any())).thenReturn(new CalculationResponse(42.0));
+
+        mockMvc.perform(post("/api/calculator/evaluate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"operandA":21,"operandB":21,"operator":"+"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.result").value(42.0));
+    }
+}
+```
+
+Cubrir como mínimo: caso feliz, validación de entrada (400) y error de negocio relevante (4xx/5xx).
+
+## Convenciones
+
+- Inyección por constructor (no `@Autowired` en campos)
+- Paquetes: `com.calculator.{controller,service,repository,model,dto,config}`
+- REST bajo `/api/calculator/...` (ver `AGENTS.md`)
+- Respuestas de error con `@ControllerAdvice` + record de error

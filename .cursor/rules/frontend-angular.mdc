@@ -1,0 +1,158 @@
+---
+description: Estándares Angular/TypeScript para calculator-frontend
+globs: calculator-frontend/**/*.{ts,html,scss,css}
+alwaysApply: false
+---
+
+# Frontend Angular — Calculator
+
+Rutas canónicas: ver `AGENTS.md` (`/api/calculator/...`).
+
+## Stack
+
+- **Angular 17+** (standalone components por defecto)
+- **TypeScript** estricto (`strict: true` en `tsconfig.json`)
+- **Tailwind CSS** para estilos utilitarios
+- **HttpClient** con tipos explícitos en requests y responses
+- **Jasmine + Karma** para unit tests (estándar Angular CLI)
+
+## Angular moderno
+
+### Standalone y Signals
+
+- Componentes, directivas y pipes **standalone**; evitar `NgModule` salvo integración legacy.
+- Estado local y derivado con **Signals** (`signal`, `computed`, `effect`).
+- Inputs/outputs con `input()` / `output()` en lugar de `@Input` / `@Output` decoradores.
+
+```typescript
+@Component({
+  selector: 'app-calculator',
+  standalone: true,
+  imports: [CommonModule],
+  templateUrl: './calculator.component.html',
+})
+export class CalculatorComponent {
+  readonly operandA = input.required<number>();
+  readonly result = computed(() => this.operandA() * 2);
+}
+```
+
+### Control Flow nativo
+
+Usar la sintaxis de control flow de Angular 17+. **Prohibido** `*ngIf`, `*ngFor`, `*ngSwitch` en código nuevo.
+
+```html
+@if (error(); as err) {
+  <p class="text-red-600">{{ err }}</p>
+} @else {
+  <p class="text-2xl font-bold">{{ result() }}</p>
+}
+
+@for (item of history(); track item.id) {
+  <li>{{ item.expression }} = {{ item.result }}</li>
+} @empty {
+  <li class="text-gray-500">Sin historial</li>
+}
+```
+
+## TypeScript — prohibido `any`
+
+- No usar `any` en producción ni en tests.
+- Preferir `unknown` + type guards cuando el tipo no sea conocido.
+- Definir interfaces o types para modelos de dominio, DTOs y respuestas HTTP.
+
+```typescript
+// ✅
+export interface CalculationResponse {
+  result: number;
+}
+
+// ❌
+function handle(data: any) { ... }
+```
+
+Habilitar en `tsconfig.json`: `"noImplicitAny": true`, `"strictNullChecks": true`.
+
+## Tailwind CSS
+
+- Estilos con clases utilitarias de Tailwind; evitar CSS global salvo tokens/base (`@tailwind base/components/utilities`).
+- No mezclar frameworks de UI pesados si Tailwind cubre el caso.
+- Componentes responsivos con prefijos `sm:`, `md:`, `lg:` según diseño.
+
+```html
+<button
+  type="button"
+  class="rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:opacity-50"
+  [disabled]="loading()"
+>
+  Calcular
+</button>
+```
+
+## HttpClient tipado
+
+- Servicios inyectables (`providedIn: 'root'`) que encapsulan llamadas HTTP.
+- Tipar genéricos de `get<T>`, `post<T>`, `put<T>`, `delete<T>`.
+- Mapear errores HTTP a mensajes de usuario; no propagar `HttpErrorResponse` a la UI.
+
+```typescript
+@Injectable({ providedIn: 'root' })
+export class CalculatorApiService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = '/api/calculator';
+
+  evaluate(request: CalculationRequest): Observable<CalculationResponse> {
+    return this.http.post<CalculationResponse>(`${this.baseUrl}/evaluate`, request);
+  }
+}
+```
+
+En componentes, suscribirse con `async` pipe o `toSignal()`; evitar suscripciones manuales sin `takeUntilDestroyed`.
+
+## Tests (Jasmine + Karma)
+
+Cada componente o servicio con lógica debe tener al menos un spec:
+
+```typescript
+describe('CalculatorApiService', () => {
+  let service: CalculatorApiService;
+  let httpMock: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        CalculatorApiService,
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    service = TestBed.inject(CalculatorApiService);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => httpMock.verify());
+
+  it('should POST calculation request', () => {
+    const request: CalculationRequest = { operandA: 2, operandB: 3, operator: '+' };
+    const mockResponse: CalculationResponse = { result: 5 };
+
+    service.evaluate(request).subscribe((res) => {
+      expect(res).toEqual(mockResponse);
+    });
+
+    const req = httpMock.expectOne('/api/calculator/evaluate');
+    expect(req.request.method).toBe('POST');
+    req.flush(mockResponse);
+  });
+});
+```
+
+Cubrir como mínimo: caso feliz, estado de carga/error en UI, y validación de formularios.
+
+## Convenciones
+
+- Estructura: `src/app/{components,services,models,pages}`
+- Nombres: `*.component.ts`, `*.service.ts`, `*.model.ts`, `*.spec.ts`
+- Inyección con `inject()` en funciones/fábricas; constructor solo cuando simplifique tests
+- Rutas lazy con `loadComponent` / `loadChildren`
+- API base bajo `/api/calculator/...` (ver `AGENTS.md`; proxy en `proxy.conf.json` en desarrollo)

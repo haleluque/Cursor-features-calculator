@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"name": "Calculator",
+			"path": "."
+		}
+	],
+	"settings": {
+		"java.compile.nullAnalysis.mode": "automatic"
+	}
+}
